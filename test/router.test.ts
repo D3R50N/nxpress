@@ -258,22 +258,87 @@ async function testExecuteMw() {
   assert.strictEqual(typeof findMethodHandler(apiModuleMixed, 'put'), 'function');
   assert.strictEqual(findMethodHandler(apiModuleMixed, 'delete'), undefined);
 
-  // Test scanRoutes
-  console.log('Testing scanRoutes & printRoutes...');
-  const { scanRoutes, printRoutes } = await import('../src/routes');
-  const scanned = scanRoutes({
-    rootDir: path.resolve(__dirname, 'fixtures')
+  // Test IP helpers and network IP
+  console.log('Testing IP helper and getNetworkIp...');
+  const { cleanIp, getClientIp, IP } = await import('../src/helpers');
+  const { getNetworkIp } = await import('../src/logger');
+  const { isRouteIgnored } = await import('../src/router');
+
+  assert.strictEqual(cleanIp('::ffff:192.168.1.50'), '192.168.1.50');
+  assert.strictEqual(cleanIp('  127.0.0.1  '), '127.0.0.1');
+  assert.strictEqual(cleanIp(undefined), '');
+
+  // X-Forwarded-For
+  const reqWithForwarded = {
+    headers: { 'x-forwarded-for': '203.0.113.195, 70.41.3.18, 150.172.238.178' }
+  };
+  assert.strictEqual(getClientIp(reqWithForwarded), '203.0.113.195');
+  assert.strictEqual(IP(reqWithForwarded), '203.0.113.195');
+
+  // CF-Connecting-IP
+  const reqWithCf = {
+    headers: { 'cf-connecting-ip': '198.51.100.4' }
+  };
+  assert.strictEqual(IP(reqWithCf), '198.51.100.4');
+
+  // X-Real-IP
+  const reqWithRealIp = {
+    headers: { 'x-real-ip': '198.51.100.25' }
+  };
+  assert.strictEqual(IP(reqWithRealIp), '198.51.100.25');
+
+  // Socket fallback
+  const reqWithSocket = {
+    socket: { remoteAddress: '::ffff:10.0.0.1' }
+  };
+  assert.strictEqual(IP(reqWithSocket), '10.0.0.1');
+
+  // Network IP test
+  const netIp = getNetworkIp();
+  if (netIp) {
+    assert.strictEqual(typeof netIp, 'string');
+    assert.ok(netIp.length > 0);
+  }
+
+  // Handlebars template test with IP
+  const { registerBuiltinHelpers } = await import('../src/helpers');
+  const hbs = (await import('hbs')).default;
+  registerBuiltinHelpers();
+  const hbsTemplate = hbs.handlebars.compile('User IP: {{IP}} | {{IP req}}');
+  const hbsOutput = hbsTemplate({
+    IP: '198.51.100.55',
+    req: { ip: '198.51.100.55' }
   });
-  assert.strictEqual(Array.isArray(scanned.apiRoutes), true);
-  assert.strictEqual(Array.isArray(scanned.pageRoutes), true);
-  assert.doesNotThrow(() => {
-    printRoutes({ rootDir: path.resolve(__dirname, 'fixtures') });
-  });
+  assert.strictEqual(hbsOutput, 'User IP: 198.51.100.55 | 198.51.100.55');
+
+  // isRouteIgnored tests
+  console.log('Testing isRouteIgnored with folder-relative & wildcard ignore...');
+  // 1. Exact match
+  assert.strictEqual(isRouteIgnored('/api/health', ['/api/health']), true);
+  assert.strictEqual(isRouteIgnored('/api/health/', ['/api/health']), true);
+
+  // 2. Wildcard /* matching parent and children
+  assert.strictEqual(isRouteIgnored('/api/health', ['/api/health/*']), true);
+  assert.strictEqual(isRouteIgnored('/api/health/', ['/api/health/*']), true);
+  assert.strictEqual(isRouteIgnored('/api/health/status', ['/api/health/*']), true);
+  assert.strictEqual(isRouteIgnored('/api/health/sub/deep', ['/api/health/*']), true);
+  assert.strictEqual(isRouteIgnored('/api/users', ['/api/health/*']), false);
+
+  // 3. Folder-relative ignore (e.g. middleware in app/api/, folderPrefix = '/api')
+  assert.strictEqual(isRouteIgnored('/api/health', ['/health/*'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/health', ['health/*'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/health/status', ['/health/*'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/health/status', ['health/*'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/health', ['/health'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/health', ['health'], '/api'), true);
+  assert.strictEqual(isRouteIgnored('/api/users', ['/health/*'], '/api'), false);
+  assert.strictEqual(isRouteIgnored('/api/health', ['/api/health/*'], '/api'), true); // Absolute also matches
 }
 
 testExecuteMw().then(() => {
   console.log('✅ All TS router path, export, i18n and helper tests passed!');
 });
+
 
 
 

@@ -5,7 +5,12 @@ import fs from "fs";
 import { Server } from "http";
 import path from "path";
 import { registerComponents, renderComponent } from "./components";
-import { builtinHelpers, registerBuiltinHelpers } from "./helpers";
+import {
+  builtinHelpers,
+  registerBuiltinHelpers,
+  getClientIp,
+  ipMiddleware,
+} from "./helpers";
 import { registerRoutes, registerErrorHandlers } from "./router";
 import { loadConfigFile } from "./config";
 
@@ -46,6 +51,9 @@ export interface NxpressServerOptions {
  */
 export function nxpress(options: NxpressServerOptions = {}): Express {
   const app = express();
+  app.set("trust proxy", true);
+  app.use(ipMiddleware);
+
   const rootDir = options.rootDir || process.cwd();
   const fileConfig = loadConfigFile(rootDir);
 
@@ -146,9 +154,18 @@ export function nxpress(options: NxpressServerOptions = {}): Express {
   // Middleware injecting automatic global template variables
   app.use((req, res, next) => {
     const now = new Date();
+    const clientIp = getClientIp(req) || req.ip || "127.0.0.1";
+    const ipHelper = (targetReq?: any) => {
+      if (targetReq) return getClientIp(targetReq);
+      return clientIp;
+    };
+    ipHelper.toString = () => clientIp;
+    ipHelper[Symbol.toPrimitive] = () => clientIp;
+
     const globalObj = {
       $: renderComponent,
       ...builtinHelpers,
+      IP: ipHelper,
       ...(options.globals || {}),
     };
 
@@ -169,7 +186,7 @@ export function nxpress(options: NxpressServerOptions = {}): Express {
       params: req.params || {},
       headers: req.headers || {},
       cookies: (req as any).cookies || {},
-      ip: req.ip,
+      ip: clientIp,
       protocol,
       host,
       locale: res.locals.lang || (i18nConfig ? i18nConfig.defaultLocale : "en"),
@@ -180,6 +197,7 @@ export function nxpress(options: NxpressServerOptions = {}): Express {
     res.locals._tailwindCssUrl = tailwindCssUrl;
     res.locals.year = now.getFullYear();
     res.locals.now = now;
+    res.locals.IP = ipHelper;
     const envObj = getFilteredEnv(options.secureEnv);
     res.locals.E = envObj;
     res.locals.env = envObj;

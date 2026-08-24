@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import os from "os";
 import { isDevMode, DevCheckOptions } from "./env";
 
 const PREFIX = chalk.cyan.bold("[Nxpress]");
@@ -11,6 +12,23 @@ function logDeduplicated(key: string, printNew: () => void) {
   }
   lastLogKey = key;
   printNew();
+}
+
+/**
+ * Retrieves the local network IPv4 address of the machine.
+ */
+export function getNetworkIp(): string | undefined {
+  try {
+    const interfaces = os.networkInterfaces();
+    for (const name of Object.keys(interfaces)) {
+      for (const iface of interfaces[name] || []) {
+        if (iface.family === "IPv4" && !iface.internal) {
+          return iface.address;
+        }
+      }
+    }
+  } catch (_) {}
+  return undefined;
 }
 
 export function formatMethod(method: string): string {
@@ -110,9 +128,16 @@ export const logger = {
       console.log(`${PREFIX} ${chalk.green("Server running")}`);
       return;
     }
+    const networkIp = getNetworkIp();
+    console.log(`${PREFIX} ${chalk.green("Server running at:")}`);
     console.log(
-      `${PREFIX} ${chalk.green("Server running at")} ${chalk.underline(`http://localhost:${port}`)}`,
+      `  ${chalk.cyan("➜")}  ${chalk.bold("Local:")}   ${chalk.underline(`http://localhost:${port}`)}`,
     );
+    if (networkIp) {
+      console.log(
+        `  ${chalk.cyan("➜")}  ${chalk.bold("Network:")} ${chalk.underline(`http://${networkIp}:${port}`)}`,
+      );
+    }
     console.log(
       `${PREFIX} ${chalk.dim("Press 'r' to restart server manually")}`,
     );

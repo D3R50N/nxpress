@@ -359,7 +359,107 @@ export const builtinHelpers = {
   ternary(cond: any, trueVal: any, falseVal: any): any {
     return cond ? trueVal : falseVal;
   },
+
+  /**
+   * Resolves client IP address from request or value.
+   */
+  IP(val?: any): string {
+    return getClientIp(val);
+  },
 };
+
+/**
+ * Cleans and normalizes an IP address string.
+ */
+export function cleanIp(rawIp?: string | null): string {
+  if (!rawIp) return '';
+  let ip = String(rawIp).trim();
+  if (ip.startsWith('::ffff:')) {
+    ip = ip.substring(7);
+  }
+  return ip;
+}
+
+/**
+ * Extracts and cleans the client IP address from an HTTP request object or header sources.
+ */
+export function getClientIp(req?: any): string {
+  if (!req) return '';
+  if (typeof req === 'string') return cleanIp(req);
+
+  const headers = req.headers || {};
+
+  // 1. X-Forwarded-For (standard proxy header)
+  const xForwardedFor = headers['x-forwarded-for'];
+  if (typeof xForwardedFor === 'string' && xForwardedFor.trim()) {
+    const ips = xForwardedFor.split(',').map((s: string) => s.trim());
+    if (ips[0]) return cleanIp(ips[0]);
+  } else if (Array.isArray(xForwardedFor) && xForwardedFor.length > 0) {
+    return cleanIp(xForwardedFor[0]);
+  }
+
+  // 2. Common reverse proxy & CDN headers
+  const priorityHeaders = [
+    'x-real-ip',
+    'cf-connecting-ip',
+    'fastly-client-ip',
+    'true-client-ip',
+    'x-client-ip',
+    'x-cluster-client-ip',
+    'x-forwarded',
+    'forwarded-for',
+    'forwarded',
+  ];
+  for (const h of priorityHeaders) {
+    const val = headers[h];
+    if (typeof val === 'string' && val.trim()) {
+      const first = val.split(',')[0].trim();
+      if (first) return cleanIp(first);
+    }
+  }
+
+  // 3. Express req.ip
+  if (typeof req.ip === 'string' && req.ip.trim()) {
+    return cleanIp(req.ip);
+  }
+
+  // 4. Socket & connection remote addresses
+  if (req.socket?.remoteAddress) {
+    return cleanIp(req.socket.remoteAddress);
+  }
+  if (req.connection?.remoteAddress) {
+    return cleanIp(req.connection.remoteAddress);
+  }
+  if (req.info?.remoteAddress) {
+    return cleanIp(req.info.remoteAddress);
+  }
+
+  return '';
+}
+
+/**
+ * Helper returning the client IP address from a request.
+ */
+export const IP = (req?: any): string => getClientIp(req);
+
+/**
+ * Middleware ensuring req.ip is populated with the normalized client IP.
+ */
+export function ipMiddleware(req: any, _res: any, next?: any): void {
+  const clientIp = getClientIp(req);
+  try {
+    if (clientIp) {
+      Object.defineProperty(req, 'ip', {
+        value: clientIp,
+        writable: true,
+        configurable: true,
+      });
+    }
+  } catch (_) {}
+  if (typeof next === 'function') {
+    next();
+  }
+}
 
 export const icon = builtinHelpers.icon;
 export const I = builtinHelpers.I;
@@ -369,7 +469,19 @@ export const I = builtinHelpers.I;
  */
 export function registerBuiltinHelpers(): void {
   Object.entries(builtinHelpers).forEach(([name, fn]) => {
-    hbs.registerHelper(name, function (...args: any[]) {
+    hbs.registerHelper(name, function (this: any, ...args: any[]) {
+      if (name === 'IP') {
+        const cleanArgs = args.slice(0, -1);
+        if (cleanArgs.length > 0 && cleanArgs[0]) {
+          return getClientIp(cleanArgs[0]);
+        }
+        const root = args[args.length - 1]?.data?.root || this;
+        if (typeof root?.IP === 'string') return root.IP;
+        if (typeof root?.IP === 'function') return root.IP();
+        if (root?.R?.ip) return root.R.ip;
+        if (root?.req?.ip) return root.req.ip;
+        return '';
+      }
       const cleanArgs = args.slice(0, -1);
       return (fn as Function)(...cleanArgs);
     });

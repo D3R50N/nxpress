@@ -240,11 +240,12 @@ export function fileToRoutePath(relPath: string): string {
 }
 
 /**
- * Helper to check if a route path matches an array of ignore patterns (exact or wildcard *).
+ * Helper to check if a route path matches an array of ignore patterns (exact, relative, or wildcard *).
  */
 export function isRouteIgnored(
   routePath: string,
   ignorePatterns?: string[],
+  folderPrefix: string = "/",
 ): boolean {
   if (
     !ignorePatterns ||
@@ -255,20 +256,90 @@ export function isRouteIgnored(
   }
 
   const cleanRoute = routePath.startsWith("/") ? routePath : "/" + routePath;
+  const routeNoSlash =
+    cleanRoute.length > 1 && cleanRoute.endsWith("/")
+      ? cleanRoute.slice(0, -1)
+      : cleanRoute;
+
+  const normFolderPrefix =
+    folderPrefix && folderPrefix !== "/"
+      ? (folderPrefix.startsWith("/") ? folderPrefix : "/" + folderPrefix).replace(
+          /\/+$/,
+          "",
+        )
+      : "";
 
   return ignorePatterns.some((pattern) => {
-    if (!pattern) return false;
-    const cleanPattern = pattern.startsWith("/") ? pattern : "/" + pattern;
-    if (cleanPattern === cleanRoute) return true;
+    if (!pattern || typeof pattern !== "string") return false;
 
-    // Convert wildcard pattern like /admin/* to regex ^\/admin\/.*$
+    const trimmed = pattern.trim();
+    if (!trimmed) return false;
+
+    const candidates: string[] = [];
+
+    // 1. Relative candidate resolved with folderPrefix
+    if (normFolderPrefix) {
+      const relCandidate =
+        normFolderPrefix + (trimmed.startsWith("/") ? trimmed : "/" + trimmed);
+      candidates.push(relCandidate);
+    }
+
+    // 2. Absolute candidate
+    const absCandidate = trimmed.startsWith("/") ? trimmed : "/" + trimmed;
+    candidates.push(absCandidate);
+
+    return candidates.some((cand) =>
+      matchesIgnorePattern(cleanRoute, routeNoSlash, cand),
+    );
+  });
+}
+
+function matchesIgnorePattern(
+  cleanRoute: string,
+  routeNoSlash: string,
+  pattern: string,
+): boolean {
+  // Case 1: Pattern ends with /* (e.g. /api/health/* or /*)
+  if (pattern.endsWith("/*")) {
+    const basePath = pattern.slice(0, -2) || "/";
+    if (basePath === "/" || basePath === "") {
+      return true;
+    }
+    const cleanBasePath = basePath.startsWith("/") ? basePath : "/" + basePath;
+    const baseNoSlash =
+      cleanBasePath.length > 1 && cleanBasePath.endsWith("/")
+        ? cleanBasePath.slice(0, -1)
+        : cleanBasePath;
+
+    return (
+      routeNoSlash === baseNoSlash || cleanRoute.startsWith(baseNoSlash + "/")
+    );
+  }
+
+  // Case 2: Pattern ends with * (e.g. /api/health*)
+  if (pattern.endsWith("*")) {
+    const prefix = pattern.slice(0, -1);
+    if (!prefix) return true;
+    return cleanRoute.startsWith(prefix) || routeNoSlash.startsWith(prefix);
+  }
+
+  // Case 3: Pattern contains * in the middle
+  if (pattern.includes("*")) {
     const regexString =
       "^" +
-      cleanPattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") +
-      "$";
+      pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") +
+      "\\/?$";
     const regex = new RegExp(regexString);
-    return regex.test(cleanRoute);
-  });
+    return regex.test(cleanRoute) || regex.test(routeNoSlash);
+  }
+
+  // Case 4: Exact match (ignoring trailing slash difference)
+  const patNoSlash =
+    pattern.length > 1 && pattern.endsWith("/")
+      ? pattern.slice(0, -1)
+      : pattern;
+
+  return routeNoSlash === patNoSlash;
 }
 
 /**
@@ -359,6 +430,7 @@ function toRelPath(filePath: string): string {
 export function createFolderMiddlewareWrapper(
   mwFile: string,
   rootDir?: string,
+  folderRoutePrefix: string = "/",
 ): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -376,7 +448,7 @@ export function createFolderMiddlewareWrapper(
 
       const ignoreList =
         mwModule.ignore || (mwModule.default && mwModule.default.ignore);
-      if (isRouteIgnored(req.path, ignoreList)) {
+      if (isRouteIgnored(req.path, ignoreList, folderRoutePrefix)) {
         return next();
       }
 
@@ -431,10 +503,7 @@ export function createRouteMiddlewareWrapper(
       const rawMwList: any[] = [];
 
       if (routeModule.middleware !== undefined) {
-        if (Array.isArray(routeModule.middleware)) {
-          const msg = `Export 'middleware' in "${relFile}" cannot be an Array. Use a single function for 'middleware' or export an Array as 'middlewares'.`;
-          throw new Error(msg);
-        } else if (typeof routeModule.middleware === "function") {
+        if (typeof routeModule.middleware === "function") {
           rawMwList.push(routeModule.middleware);
         } else {
           const msg = `Export 'middleware' in "${relFile}" must be a function.`;
@@ -443,10 +512,7 @@ export function createRouteMiddlewareWrapper(
       }
 
       if (routeModule.middlewares !== undefined) {
-        if (typeof routeModule.middlewares === "function") {
-          const msg = `Export 'middlewares' in "${relFile}" cannot be a single function. Use an Array for 'middlewares' or export a single function as 'middleware'.`;
-          throw new Error(msg);
-        } else if (Array.isArray(routeModule.middlewares)) {
+        if (Array.isArray(routeModule.middlewares)) {
           routeModule.middlewares.forEach((item: any) => {
             if (typeof item === "function") rawMwList.push(item);
           });
@@ -482,14 +548,18 @@ export function getFolderMiddlewares(
     .split(/[/\\]/)
     .filter((p) => p !== "." && p !== "");
 
-  const searchDirs: string[] = [appDir];
+  const searchDirs: { dir: string; relDir: string }[] = [
+    { dir: appDir, relDir: "" },
+  ];
   let cur = appDir;
+  let accumulatedRel = "";
   for (const part of dirParts) {
     cur = path.join(cur, part);
-    searchDirs.push(cur);
+    accumulatedRel = accumulatedRel ? path.join(accumulatedRel, part) : part;
+    searchDirs.push({ dir: cur, relDir: accumulatedRel });
   }
 
-  for (const dir of searchDirs) {
+  for (const { dir, relDir } of searchDirs) {
     if (!fs.existsSync(dir)) continue;
 
     const tsFile = path.resolve(dir, "middleware.ts");
@@ -502,7 +572,10 @@ export function getFolderMiddlewares(
     }
 
     if (mwFile) {
-      middlewares.push(createFolderMiddlewareWrapper(mwFile, rootDir));
+      const folderRoutePrefix = relDir ? fileToRoutePath(relDir) : "/";
+      middlewares.push(
+        createFolderMiddlewareWrapper(mwFile, rootDir, folderRoutePrefix),
+      );
     }
   }
 

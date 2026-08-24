@@ -224,11 +224,17 @@ A sanitized representation of the current HTTP request:
 - `R.params`: Dynamic route path parameters object (e.g. `{ id: '123' }` or `{ '0': 'guide/setup' }`)
 - `R.headers`: HTTP request headers object
 - `R.cookies`: Request cookies object
-- `R.ip`: Client IP address
+- `R.ip`: Resolved client IP address (normalized, proxy-aware via `X-Forwarded-For`, `CF-Connecting-IP`, `X-Real-IP`, etc.)
 - `R.protocol`: Protocol (`http` or `https`)
 - `R.host`: Host header value
 
-### 2. `E` / `env` (Environment Variables)
+### 2. `IP` (Client IP Helper & Variable)
+
+In all templates and companion files:
+- `IP`: Injected variable & helper function resolving the client's IP address (e.g. `<%= IP %>`, `{{IP}}`, or `<%= IP() %>`).
+- `req.ip`: Direct access on the Express request object with reverse proxy support.
+
+### 3. `E` / `env` (Environment Variables)
 
 Exposes environment variables to templates.
 
@@ -239,13 +245,14 @@ Exposes environment variables to templates.
 <!-- Accessing environment variables in template -->
 <p>Environment: <%= E.NODE_ENV %></p>
 <p>Public API Key: <%= E.PUBLIC_API_KEY %></p>
+<p>Your IP Address: <%= IP %></p>
 ```
 
-### 3. `G` / `global` (Global Context)
+### 4. `G` / `global` (Global Context)
 
 Merged object containing custom `globals` from configuration, all built-in helpers, and the component renderer `$`.
 
-### 4. `$` (Component Renderer)
+### 5. `$` (Component Renderer)
 
 Function used inside templates to include reusable components from `componentsDir`:
 
@@ -253,7 +260,7 @@ Function used inside templates to include reusable components from `componentsDi
 <%- $("Navbar", { activePage: "home" }) %>
 ```
 
-#### 5. Date and Time Variables
+#### 6. Date and Time Variables
 
 - `year`: Current 4-digit year (`2026`).
 - `now`: Current JavaScript `Date` object instance.
@@ -337,6 +344,7 @@ If you want explicit control over placement in your layout or head template, you
 ### Collections and Utility Helpers
 
 - `cn(...classes)`: Merges class names and resolves Tailwind CSS class conflicts using `clsx` and `tailwind-merge` (e.g. `<%= cn('px-2 py-1', isActive && 'bg-blue-500', 'px-4') %>` -> `'py-1 bg-blue-500 px-4'`).
+- `IP(req?)`: Returns the client IP address from a request object or active template context.
 - `tr(key, [params])`: Returns translated text dictionary string with variable interpolation.
 - `len(val)`: Returns length of array, string, or object keys count.
 - `contains(arr, val)` / `includes(arr, val)`: Checks if array or string contains value.
@@ -346,6 +354,7 @@ If you want explicit control over placement in your layout or head template, you
 ### Helper Examples in EJS
 
 ```html
+<p>Client IP: <%= IP %></p>
 <p>Total Items: <%= len(products) %></p>
 <p>User Icon: <%- I('user', 'w-4 h-4 inline') %></p>
 <p>Copyright <%= year %></p>
@@ -502,6 +511,15 @@ export function setSecurityHeader(req: Request, res: Response) {
 
 The `ignore` export accepts an array of route paths or wildcard patterns (`*`). Matching routes skip execution of the directory middleware.
 
+- **Folder-Relative Matching**: If a `middleware.ts` is in a subfolder (e.g. `app/api/middleware.ts`), ignore patterns are automatically resolved relative to that folder's route:
+  ```ts
+  // In app/api/middleware.ts:
+  // Both '/health/*' and 'health/*' ignore /api/health and /api/health/status
+  export const ignore = ['/health/*', 'users/profile'];
+  ```
+- **Wildcard Sub-Route Matching (`/*`)**: Patterns ending with `/*` (e.g. `/health/*` or `/api/health/*`) match both the exact route (`/api/health`) and any nested sub-routes (`/api/health/status`).
+- **Absolute Matching**: Full root paths (e.g. `/api/health/*`) remain valid and supported.
+
 ---
 
 ## 10. Route-Level Middlewares (Companion & API Files)
@@ -576,6 +594,7 @@ import {
   HttpMethod,
   NxpressMetadata,
   logger,
+  IP,
   Request,
   Response,
   Express,
@@ -585,6 +604,7 @@ import {
 } from '@nxpress/core';
 ```
 
+- `IP`: Helper function resolving client IP from a request object (`IP(req)`).
 - `NxpressMetadata`: Type definition for page SEO and social metadata objects.
 - `TemplateEngine`: Type alias for supported view engine identifiers (`"hbs" | "handlebars" | "ejs" | "html" | "njk" | "nunjucks" | "liquid"`).
 - `HttpMethod`: Supported HTTP request methods (`"get" | "post" | "put" | "patch" | "delete" | "options" | "head" | "all"`).

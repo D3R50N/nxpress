@@ -1,5 +1,5 @@
 export { nxpress, serve, NxpressServerOptions } from "./server";
-export { logger } from "./logger";
+export { logger, getNetworkIp } from "./logger";
 export {
   Request,
   Response,
@@ -10,7 +10,10 @@ export {
 } from "express";
 export { TemplateEngine } from "./server";
 export { HttpMethod } from "./router";
-export { NxpressMetadata } from "./helpers";
+export {
+  NxpressMetadata,
+  IP,
+} from "./helpers";
 export {
   I18nConfig,
   loadTranslations,
@@ -26,6 +29,7 @@ export {
   ApiRouteInfo,
   PageRouteInfo,
 } from "./routes";
+
 
 
 

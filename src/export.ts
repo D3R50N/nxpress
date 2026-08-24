@@ -326,12 +326,21 @@ export async function exportStatic(
           return `/${loc}${cleanPath === "/" ? "" : cleanPath}`;
         };
 
+        const clientIp = "127.0.0.1";
+        const ipHelper = (targetReq?: any) => {
+          if (targetReq) return targetReq?.ip || clientIp;
+          return clientIp;
+        };
+        ipHelper.toString = () => clientIp;
+        ipHelper[Symbol.toPrimitive] = () => clientIp;
+
         const systemLocals: Record<string, any> = {
           year: now.getFullYear(),
           now,
           E: getFilteredEnv(options.secureEnv ?? fileConfig.secureEnv ?? true),
           env: getFilteredEnv(options.secureEnv ?? fileConfig.secureEnv ?? true),
           ...builtinHelpers,
+          IP: ipHelper,
           tr,
           lang: targetLocale || i18nConfig?.defaultLocale || "en",
         };
@@ -340,6 +349,7 @@ export async function exportStatic(
           $: (name: string, props: Record<string, any> = {}) =>
             renderComponent(name, props, systemLocals),
           ...builtinHelpers,
+          IP: ipHelper,
           tr,
           ...(options.globals || fileConfig.globals || {}),
         };

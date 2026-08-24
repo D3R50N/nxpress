@@ -22,10 +22,11 @@ const ejsServer = serve({
 function fetchUrl(
   port: number,
   urlPath: string,
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     http
-      .get(`http://localhost:${port}${urlPath}`, (res) => {
+      .get(`http://localhost:${port}${urlPath}`, { headers }, (res) => {
         let data = "";
         res.on("data", (chunk) => (data += chunk));
         res.on("end", () =>
@@ -82,7 +83,17 @@ async function runTests() {
     assert.ok(notFound.body.includes("__nxpress_live_reload__"));
     console.log("✅ Injected 404 Page test passed!");
 
-    // 3. Test invalid engine error
+    // 3. Test API Health IP extraction
+    const healthRes = await fetchUrl(PORT_EJS, "/api/health", {
+      "x-forwarded-for": "198.51.100.99, 10.0.0.1",
+    });
+    assert.strictEqual(healthRes.status, 200);
+    const healthJson = JSON.parse(healthRes.body);
+    assert.strictEqual(healthJson.status, "ok");
+    assert.strictEqual(healthJson.ip, "198.51.100.99");
+    console.log("✅ Client IP extraction & req.ip test passed!");
+
+    // 4. Test invalid engine error
     assert.throws(() => {
       serve({ port: 9999, engine: "pug" as any });
     }, /Unsupported template engine/);
