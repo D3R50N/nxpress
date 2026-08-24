@@ -160,7 +160,7 @@ export function nxpress(options: NxpressServerOptions = {}): Express {
       return clientIp;
     };
     ipHelper.toString = () => clientIp;
-    ipHelper[Symbol.toPrimitive] = () => clientIp;
+    (ipHelper as any)[Symbol.toPrimitive] = () => clientIp;
 
     const globalObj = {
       $: renderComponent,

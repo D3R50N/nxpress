@@ -332,7 +332,7 @@ export async function exportStatic(
           return clientIp;
         };
         ipHelper.toString = () => clientIp;
-        ipHelper[Symbol.toPrimitive] = () => clientIp;
+        (ipHelper  as any)[Symbol.toPrimitive]= () => clientIp;
 
         const systemLocals: Record<string, any> = {
           year: now.getFullYear(),
