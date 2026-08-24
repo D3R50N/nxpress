@@ -377,6 +377,16 @@ export function cleanIp(rawIp?: string | null): string {
   if (ip.startsWith('::ffff:')) {
     ip = ip.substring(7);
   }
+  if (
+    ip === '::1' ||
+    ip.startsWith('::1%') ||
+    ip === '::' ||
+    ip === '0.0.0.0' ||
+    ip === '::ffff:127.0.0.1' ||
+    ip === 'localhost'
+  ) {
+    return '127.0.0.1';
+  }
   return ip;
 }
 

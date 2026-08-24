@@ -265,6 +265,7 @@ async function testExecuteMw() {
   const { isRouteIgnored } = await import('../src/router');
 
   assert.strictEqual(cleanIp('::ffff:192.168.1.50'), '192.168.1.50');
+  assert.strictEqual(cleanIp('::1'), '127.0.0.1');
   assert.strictEqual(cleanIp('  127.0.0.1  '), '127.0.0.1');
   assert.strictEqual(cleanIp(undefined), '');
 
